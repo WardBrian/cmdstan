@@ -81,6 +81,118 @@ stan::math::mpi_cluster &get_mpi_cluster() {
 }
 #endif
 
+int runPathfinder(cmdstan::argument_parser &parser,
+                  stan::model::model_base &model,
+                  cmdstan::context_vector &init_contexts,
+                  unsigned int num_chains, unsigned int random_seed,
+                  unsigned int id, double init_radius, int refresh,
+                  stan::callbacks::stream_logger &logger,
+                  std::string &output_file, std::string &diagnostic_file,
+                  int sig_figs) {
+  if (model.num_params_r() == 0) {
+    throw std::invalid_argument(
+        "Model has 0 parameters, cannot run Pathfinder.");
+  }
+
+  auto pathfinder_arg = parser.arg("method")->arg("pathfinder");
+  int history_size = get_arg_val<int_argument>(*pathfinder_arg, "history_size");
+  double init_alpha = get_arg_val<real_argument>(*pathfinder_arg, "init_alpha");
+  double tol_obj = get_arg_val<real_argument>(*pathfinder_arg, "tol_obj");
+  double tol_rel_obj
+      = get_arg_val<real_argument>(*pathfinder_arg, "tol_rel_obj");
+  double tol_grad = get_arg_val<real_argument>(*pathfinder_arg, "tol_grad");
+  double tol_rel_grad
+      = get_arg_val<real_argument>(*pathfinder_arg, "tol_rel_grad");
+  double tol_param = get_arg_val<real_argument>(*pathfinder_arg, "tol_param");
+  int max_lbfgs_iters
+      = get_arg_val<int_argument>(*pathfinder_arg, "max_lbfgs_iters");
+  int num_elbo_draws
+      = get_arg_val<int_argument>(*pathfinder_arg, "num_elbo_draws");
+  int num_draws = get_arg_val<int_argument>(*pathfinder_arg, "num_draws");
+  int num_psis_draws
+      = get_arg_val<int_argument>(*pathfinder_arg, "num_psis_draws");
+  bool calculate_lp
+      = get_arg_val<bool_argument>(*pathfinder_arg, "calculate_lp");
+  bool save_single_paths
+      = get_arg_val<bool_argument>(*pathfinder_arg, "save_single_paths");
+  bool psis_resample
+      = get_arg_val<bool_argument>(*pathfinder_arg, "psis_resample");
+
+  if (num_psis_draws > num_draws * num_chains) {
+    logger.warn(
+        "Warning: Number of PSIS draws is larger than the total number of "
+        "draws returned by the single Pathfinders. This is likely "
+        "unintentional and leads to re-sampling from the same draws.");
+  }
+
+  // IO CONFIG
+
+  auto output_filenames = file::make_filenames(output_file, "", ".csv", 1, id);
+  auto ofs = file::safe_create(output_filenames[0], sig_figs);
+  stan::callbacks::unique_stream_writer<std::ofstream> pathfinder_writer(
+      std::move(ofs), "# ");
+
+  write_config(pathfinder_writer, parser, model);
+
+  stan::callbacks::interrupt interrupt;
+
+  std::vector<stan::callbacks::unique_stream_writer<std::ofstream>>
+      individual_path_writers;
+  std::vector<stan::callbacks::json_writer<std::ofstream>>
+      diagnostic_json_writers;
+
+  if (!diagnostic_file.empty()) {
+    save_single_paths = true;
+  } else if (save_single_paths) {
+    diagnostic_file = output_file;
+  }
+
+  if (num_chains == 1 && !psis_resample) {
+    stan::callbacks::writer dummy_init_writer;
+
+    if (!diagnostic_file.empty()) {
+      init_filestream_writers(diagnostic_json_writers, num_chains, id,
+                              diagnostic_file, "", ".json", sig_figs);
+    } else {
+      init_null_writers(diagnostic_json_writers, num_chains);
+    }
+
+    return stan::services::pathfinder::pathfinder_lbfgs_single<
+        false, stan::model::model_base>(
+        model, *(init_contexts[0]), random_seed, id, init_radius, history_size,
+        init_alpha, tol_obj, tol_rel_obj, tol_grad, tol_rel_grad, tol_param,
+        max_lbfgs_iters, num_elbo_draws, num_draws, save_single_paths, refresh,
+        interrupt, logger, dummy_init_writer, pathfinder_writer,
+        diagnostic_json_writers[0], calculate_lp);
+  } else {
+    stan::callbacks::json_writer<std::ofstream> dummy_json_writer;
+    std::vector<stan::callbacks::writer> dummy_init_writers{
+        num_chains, stan::callbacks::writer{}};
+
+    if (save_single_paths) {
+      init_filestream_writers(individual_path_writers, num_chains, id,
+                              output_file, "_path", ".csv", sig_figs, "# ");
+      for (int i = 0; i < num_chains; ++i) {
+        write_config(individual_path_writers[i], parser, model);
+      }
+      init_filestream_writers(diagnostic_json_writers, num_chains, id,
+                              diagnostic_file, "_path", ".json", sig_figs);
+    } else {
+      init_null_writers(individual_path_writers, num_chains);
+      init_null_writers(diagnostic_json_writers, num_chains);
+    }
+
+    return stan::services::pathfinder::pathfinder_lbfgs_multi<
+        stan::model::model_base>(
+        model, init_contexts, random_seed, id, init_radius, history_size,
+        init_alpha, tol_obj, tol_rel_obj, tol_grad, tol_rel_grad, tol_param,
+        max_lbfgs_iters, num_elbo_draws, num_draws, num_psis_draws, num_chains,
+        save_single_paths, refresh, interrupt, logger, dummy_init_writers,
+        individual_path_writers, diagnostic_json_writers, pathfinder_writer,
+        dummy_json_writer, calculate_lp, psis_resample);
+  }
+}
+
 int command(int argc, const char *argv[]) {
   stan::callbacks::stream_writer info(std::cout);
   stan::callbacks::stream_writer err(std::cerr);
@@ -185,10 +297,9 @@ int command(int argc, const char *argv[]) {
       = get_arg_val<string_argument>(parser, "output", "diagnostic_file");
 
   stan::callbacks::interrupt interrupt;
-  stan::callbacks::json_writer<std::ofstream> dummy_json_writer;  // pathfinder
-  stan::callbacks::writer init_writer;  // unused - save param initializations
-  std::vector<stan::callbacks::writer> init_writers{num_chains,
-                                                    stan::callbacks::writer{}};
+  std::vector<stan::callbacks::writer> init_writers{
+      num_chains,  // unused - save param initializations
+      stan::callbacks::writer{}};
   std::vector<stan::callbacks::unique_stream_writer<std::ofstream>>
       sample_writers;
   std::vector<stan::callbacks::unique_stream_writer<std::ofstream>>
@@ -197,37 +308,7 @@ int command(int argc, const char *argv[]) {
       diagnostic_json_writers;
   std::vector<stan::callbacks::json_writer<std::ofstream>> metric_json_writers;
 
-  bool save_single_paths
-      = user_method->arg("pathfinder")
-        && (get_arg_val<bool_argument>(parser, "method", "pathfinder",
-                                       "save_single_paths"));
-
   if (user_method->arg("pathfinder")) {
-    if (save_single_paths && diagnostic_file.empty()) {
-      diagnostic_file = output_file;
-    }
-    if (num_chains == 1) {
-      init_filestream_writers(sample_writers, num_chains, id, output_file, "",
-                              ".csv", sig_figs, "# ");
-      if (!diagnostic_file.empty()) {
-        save_single_paths = true;
-        init_filestream_writers(diagnostic_json_writers, num_chains, id,
-                                diagnostic_file, "", ".json", sig_figs);
-      } else {
-        init_null_writers(diagnostic_json_writers, num_chains);
-      }
-    } else {
-      if (save_single_paths || !diagnostic_file.empty()) {
-        init_filestream_writers(sample_writers, num_chains, id, output_file,
-                                "_path", ".csv", sig_figs, "# ");
-        init_filestream_writers(diagnostic_json_writers, num_chains, id,
-                                diagnostic_file, "_path", ".json", sig_figs);
-      } else {
-        init_null_writers(sample_writers, num_chains);
-        init_null_writers(diagnostic_json_writers, num_chains);
-      }
-    }
-    init_null_writers(diagnostic_csv_writers, num_chains);
   } else {
     init_filestream_writers(sample_writers, num_chains, id, output_file, "",
                             ".csv", sig_figs, "# ");
@@ -247,6 +328,7 @@ int command(int argc, const char *argv[]) {
       init_null_writers(diagnostic_json_writers, num_chains);
     }
   }
+
   if (user_method->arg("sample")
       && get_arg_val<bool_argument>(parser, "method", "sample", "adapt",
                                     "save_metric")) {
@@ -285,79 +367,23 @@ int command(int argc, const char *argv[]) {
     write_config(json_args, parser, model);
   }
 
-  for (int i = 0; i < num_chains; ++i) {
-    write_config(sample_writers[i], parser, model);
-    write_stan(diagnostic_csv_writers[i]);
-    write_model(diagnostic_csv_writers[i], model.model_name());
-    parser.print(diagnostic_csv_writers[i]);
+  if (sample_writers.size() > 0) {
+    for (int i = 0; i < num_chains; ++i) {
+      write_config(sample_writers[i], parser, model);
+      write_stan(diagnostic_csv_writers[i]);
+      write_model(diagnostic_csv_writers[i], model.model_name());
+      parser.print(diagnostic_csv_writers[i]);
+    }
   }
-
   //////////////////////////////////////////////////
   //            Invoke Services                   //
   //////////////////////////////////////////////////
   int return_code = return_codes::NOT_OK;
 
   if (user_method->arg("pathfinder")) {
-    // ---- pathfinder start ---- //
-    auto pathfinder_arg = parser.arg("method")->arg("pathfinder");
-    int history_size
-        = get_arg_val<int_argument>(*pathfinder_arg, "history_size");
-    double init_alpha
-        = get_arg_val<real_argument>(*pathfinder_arg, "init_alpha");
-    double tol_obj = get_arg_val<real_argument>(*pathfinder_arg, "tol_obj");
-    double tol_rel_obj
-        = get_arg_val<real_argument>(*pathfinder_arg, "tol_rel_obj");
-    double tol_grad = get_arg_val<real_argument>(*pathfinder_arg, "tol_grad");
-    double tol_rel_grad
-        = get_arg_val<real_argument>(*pathfinder_arg, "tol_rel_grad");
-    double tol_param = get_arg_val<real_argument>(*pathfinder_arg, "tol_param");
-    int max_lbfgs_iters
-        = get_arg_val<int_argument>(*pathfinder_arg, "max_lbfgs_iters");
-    int num_elbo_draws
-        = get_arg_val<int_argument>(*pathfinder_arg, "num_elbo_draws");
-    int num_draws = get_arg_val<int_argument>(*pathfinder_arg, "num_draws");
-    int num_psis_draws
-        = get_arg_val<int_argument>(*pathfinder_arg, "num_psis_draws");
-    bool psis_resample
-        = get_arg_val<bool_argument>(*pathfinder_arg, "psis_resample");
-    bool calculate_lp
-        = get_arg_val<bool_argument>(*pathfinder_arg, "calculate_lp");
-    if (num_psis_draws > num_draws * num_chains) {
-      logger.warn(
-          "Warning: Number of PSIS draws is larger than the total number of "
-          "draws returned by the single Pathfinders. This is likely "
-          "unintentional and leads to re-sampling from the same draws.");
-    }
-    if (model.num_params_r() == 0) {
-      throw std::invalid_argument(
-          "Model has 0 parameters, cannot run Pathfinder.");
-    }
-
-    if (num_chains == 1) {
-      return_code = stan::services::pathfinder::pathfinder_lbfgs_single<
-          false, stan::model::model_base>(
-          model, *(init_contexts[0]), random_seed, id, init_radius,
-          history_size, init_alpha, tol_obj, tol_rel_obj, tol_grad,
-          tol_rel_grad, tol_param, max_lbfgs_iters, num_elbo_draws, num_draws,
-          save_single_paths, refresh, interrupt, logger, init_writer,
-          sample_writers[0], diagnostic_json_writers[0], calculate_lp);
-    } else {
-      auto output_filenames
-          = file::make_filenames(output_file, "", ".csv", 1, id);
-      auto ofs = file::safe_create(output_filenames[0], sig_figs);
-      stan::callbacks::unique_stream_writer<std::ofstream> pathfinder_writer(
-          std::move(ofs), "# ");
-      write_config(pathfinder_writer, parser, model);
-      return_code = stan::services::pathfinder::pathfinder_lbfgs_multi<
-          stan::model::model_base>(
-          model, init_contexts, random_seed, id, init_radius, history_size,
-          init_alpha, tol_obj, tol_rel_obj, tol_grad, tol_rel_grad, tol_param,
-          max_lbfgs_iters, num_elbo_draws, num_draws, num_psis_draws,
-          num_chains, save_single_paths, refresh, interrupt, logger,
-          init_writers, sample_writers, diagnostic_json_writers,
-          pathfinder_writer, dummy_json_writer, calculate_lp, psis_resample);
-    }
-    // ---- pathfinder end ---- //
+    return_code = runPathfinder(parser, model, init_contexts, num_chains,
+                                random_seed, id, init_radius, refresh, logger,
+                                output_file, diagnostic_file, sig_figs);
   } else if (user_method->arg("generate_quantities")) {
     // ---- generate_quantities start ---- //
     auto gq_arg = parser.arg("method")->arg("generate_quantities");

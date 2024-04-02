@@ -21,8 +21,8 @@ class CmdStan : public testing::Test {
     arg_output = {"test", "output"};
     arg_diags = {"test", "diagnostics"};
     output_csv = {"test", "output.csv"};
-    output_json = {"test", "output.json"};
-    output_diags = {"test", "diagnostics.json"};
+    output_json = {"test", "output_path.json"};
+    output_diags = {"test", "diagnostics_path.json"};
     output_single_csv = {"test", "output_path_1.csv"};
     output_single_json = {"test", "output_path_1.json"};
   }
@@ -97,7 +97,7 @@ TEST_F(CmdStan, pathfinder_single) {
   ss << convert_model_path(multi_normal_model)
      << " output refresh=0 file=" << convert_model_path(arg_output)
      << " method=pathfinder"
-     << " num_paths=1";
+     << " num_paths=1 psis_resample=false";
   run_command_output out = run_command(ss.str());
   ASSERT_FALSE(out.hasError);
   ASSERT_FALSE(file_exists(convert_model_path(output_json)));
