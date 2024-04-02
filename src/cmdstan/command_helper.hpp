@@ -689,8 +689,8 @@ void init_null_writers(std::vector<T> &writers, size_t num_chains) {
 
 template <typename T, typename... Ts>
 void init_filestream_writers(std::vector<T> &writers, unsigned int num_chains,
-                             unsigned int id, std::string &filename,
-                             std::string tag, std::string suffix, int sig_figs,
+                             unsigned int id, const std::string &filename,
+                             const std::string &tag, const std::string &suffix, int sig_figs,
                              Ts &&... args) {
   writers.reserve(num_chains);
   auto filenames = file::make_filenames(filename, tag, suffix, num_chains, id);
