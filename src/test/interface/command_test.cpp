@@ -57,17 +57,10 @@ void test_optimize_prints(const std::string &base_cmd) {
 }
 
 TEST(StanUiCommand, printReallyPrints) {
-  std::vector<std::string> path_vector;
-  path_vector.push_back("..");
-  path_vector.push_back("src");
-  path_vector.push_back("test");
-  path_vector.push_back("test-models");
-  path_vector.push_back("printer");
-
   std::string path = "cd test ";
   path += multiple_command_separator();
   path += " ";
-  path += convert_model_path(path_vector);
+  path += convert_model_path({"src", "test", "test-models", "printer"});
 
   // SAMPLING
   // static HMC
@@ -118,13 +111,8 @@ TEST(StanUiCommand, printReallyPrints) {
 }
 
 TEST(StanUiCommand, refresh_zero_ok) {
-  std::vector<std::string> model_path;
-  model_path.push_back("src");
-  model_path.push_back("test");
-  model_path.push_back("test-models");
-  model_path.push_back("proper");
 
-  std::string command = convert_model_path(model_path) +
+  std::string command = convert_model_path({"src", "test", "test-models", "proper" }) +
                         " sample num_samples=10 num_warmup=10 init=0 output "
                         "refresh=0 file=test/output.csv";
   run_command_output out = run_command(command);
@@ -133,13 +121,9 @@ TEST(StanUiCommand, refresh_zero_ok) {
 }
 
 TEST(StanUiCommand, refresh_nonzero_ok) {
-  std::vector<std::string> model_path;
-  model_path.push_back("src");
-  model_path.push_back("test");
-  model_path.push_back("test-models");
-  model_path.push_back("proper");
 
-  std::string command = convert_model_path(model_path) +
+
+  std::string command = convert_model_path({"src", "test", "test-models", "proper" }) +
                         " sample num_samples=10 num_warmup=10 init=0 output "
                         "refresh=1 file=test/output.csv";
   run_command_output out = run_command(command);
@@ -287,13 +271,8 @@ TEST(StanUiCommand, CheckCommand_unrecognized_argument) {
 }
 
 TEST(StanUiCommand, timing_info) {
-  std::vector<std::string> model_path;
-  model_path.push_back("src");
-  model_path.push_back("test");
-  model_path.push_back("test-models");
-  model_path.push_back("proper");
 
-  std::string command = convert_model_path(model_path) +
+  std::string command = convert_model_path({"src", "test", "test-models", "proper" }) +
                         " sample num_samples=10 num_warmup=10 init=0 output "
                         "refresh=0 file=test/output.csv";
   run_command_output out = run_command(command);
@@ -312,13 +291,8 @@ TEST(StanUiCommand, timing_info) {
 }
 
 TEST(StanUiCommand, run_info) {
-  std::vector<std::string> model_path;
-  model_path.push_back("src");
-  model_path.push_back("test");
-  model_path.push_back("test-models");
-  model_path.push_back("proper");
 
-  std::string command = convert_model_path(model_path) +
+  std::string command = convert_model_path({"src", "test", "test-models", "proper" }) +
                         " sample num_samples=10 num_warmup=10 init=0 output "
                         "refresh=0 file=test/output.csv";
   run_command_output out = run_command(command);
@@ -337,14 +311,10 @@ TEST(StanUiCommand, run_info) {
 }
 
 TEST(StanUiCommand, random_seed_default) {
-  std::vector<std::string> model_path;
-  model_path.push_back("src");
-  model_path.push_back("test");
-  model_path.push_back("test-models");
-  model_path.push_back("transformed_data_rng_test");
+
 
   std::string command
-      = convert_model_path(model_path)
+      = convert_model_path({"src", "test", "test-models", "transformed_data_rng_test" })
         + " sample num_samples=10 num_warmup=10 init=0 "
         + " data file=src/test/test-models/transformed_data_rng_test.init.R"
         + " output refresh=0 file=test/output.csv";

@@ -83,14 +83,15 @@ char multiple_command_separator() {
  * @return the string representation of the path with the appropriate
  *    path separator.
  */
-template <typename StrVec>
-std::string convert_model_path(StrVec &&model_path) {
+template <typename Str>
+std::string convert_model_path(std::initializer_list<Str> model_path) {
+  std::vector<Str> vec(model_path);
   std::string path;
-  if (model_path.size() > 0) {
-    path.append(model_path[0]);
-    for (size_t i = 1; i < model_path.size(); i++) {
+  if (vec.size() > 0) {
+    path.append(vec[0]);
+    for (size_t i = 1; i < vec.size(); i++) {
       path.append(1, get_path_separator());
-      path.append(model_path[i]);
+      path.append(vec[i]);
     }
   }
   return path;

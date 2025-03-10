@@ -9,18 +9,18 @@ class VarContextLoading : public testing::Test {
  public:
   void SetUp() {
     using cmdstan::test::convert_model_path;
-    init_good = convert_model_path(
-        std::vector{"src", "test", "test-models", "bern_init.json"});
-    init_template_good = convert_model_path(
-        std::vector{"src", "test", "test-models", "bern_init2.json"});
+    init_good
+        = convert_model_path({"src", "test", "test-models", "bern_init.json"});
+    init_template_good
+        = convert_model_path({"src", "test", "test-models", "bern_init2.json"});
     init_template_good_member = convert_model_path(
-        std::vector{"src", "test", "test-models", "bern_init2_2.json"});
+        {"src", "test", "test-models", "bern_init2_2.json"});
     init_template_missing_member = convert_model_path(
-        std::vector{"src", "test", "test-models", "bern_init2_6.json"});
-    init_template_R_good = convert_model_path(
-        std::vector{"src", "test", "test-models", "bern_init2.R"});
-    init_template_R_good_member = convert_model_path(
-        std::vector{"src", "test", "test-models", "bern_init2_2.R"});
+        {"src", "test", "test-models", "bern_init2_6.json"});
+    init_template_R_good
+        = convert_model_path({"src", "test", "test-models", "bern_init2.R"});
+    init_template_R_good_member
+        = convert_model_path({"src", "test", "test-models", "bern_init2_2.R"});
   }
   std::string init_good;
   std::string init_template_good;
